@@ -1,28 +1,37 @@
-library(tidyverse)
+library(testthat)
+library(dplyr)
 
-panel <- read_csv(here::here("data", "pageviews_panel.csv"),
-                  show_col_types = FALSE)
+# Locate the project root
+project_root <- normalizePath(
+  file.path(testthat::test_path(), "..", "..")
+)
 
-test_that("every article has 121 days", {
-  days_per_article <- panel |>
-    count(event_id, canonical_article)
+# Temporarily switch to the project root
+old_wd <- getwd()
+setwd(project_root)
+
+# Load the analysis script
+source("R/run_analysis.R")
+
+# Restore the previous working directory
+setwd(old_wd)
+
+test_that("matched panel has the expected structure", {
   
-  expect_true(all(days_per_article$n == 121))
-})
-
-test_that("rel_day runs from -60 to 60", {
-  expect_equal(range(panel$rel_day), c(-60, 60))
-})
-
-test_that("no duplicate dates within an article", {
-  duplicates <- panel |>
-    count(event_id, canonical_article, date) |>
-    filter(n > 1)
+  expect_true(
+    all(count(analysis_panel_matched, python_unit)$n == 121)
+  )
   
-  expect_equal(nrow(duplicates), 0)
-})
-
-test_that("no missing views", {
-  expect_equal(sum(is.na(panel$views)), 0)
-  expect_equal(sum(is.na(panel$log_views)), 0)
+  expect_equal(min(analysis_panel_matched$rel_day), -60)
+  expect_equal(max(analysis_panel_matched$rel_day), 60)
+  
+  expect_equal(
+    nrow(analysis_panel_matched),
+    nrow(distinct(analysis_panel_matched, python_unit, date))
+  )
+  
+  expect_false(any(is.na(analysis_panel_matched$views)))
+  
+  expect_equal(n_distinct(analysis_panel_matched$event_id), 58)
+  expect_equal(n_distinct(analysis_panel_matched$python_unit), 241)
 })

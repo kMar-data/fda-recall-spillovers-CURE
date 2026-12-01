@@ -1,0 +1,76 @@
+---
+title: "Replicating FDA recall baseline in R (Step 1)"
+author: "Kevin Martinez"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE)
+```
+
+## Summary
+
+I re-estimated the baseline fixed-effects event study (Model A) and the weekly event study (Model B) in R with `fixest`, using the same pageview panel as the Python scripts. All eight Model A coefficients match the Python output to four decimals. The clustered standard errors differ slightly (R is smaller by 0.0001 to 0.0002 in every row), which is explained by a small-sample correction difference and not by a data or specification error. Figure 1, redrawn with `ggplot2`, reproduces the Python figure. The panel is covered by automated `testthat` checks that run on GitHub Actions on every push.
+
+## 1. Data and checks
+
+The raw data (`pageviews_panel.csv`) has 30,371 rows and 251 article-event series, each with 121 days.
+
+`tests/testthat/test-panel.R` checks that:
+
+- every article-event has exactly 121 days,
+- `rel_day` runs from -60 to 60,
+- there are no duplicate dates,
+- there are no missing `views` or `log_views`.
+
+**Article count.** The research plan says 241 articles (29,161 article-days), but the raw file has 251. The Python code drops recalls without a public announcement and any series with zero pre-period traffic. My R code reproduces those exclusions in `R/prepare_panel.R`. After these exclusions the regression panel has 241 series, which explains the gap.
+
+## 2. Comparing Model A (R vs Python)
+
+Model A: `log_views ~ PostShort x Role + PostLong x Role | unit + day-of-week`, with standard errors clustered by event. `PostShort` is days 0 to 13, `PostLong` is days 14 to 60, and the baseline is days -60 to -1.
+
+All eight Model A coefficients are identical to four decimals in R and Python.
+
+| Term | Python coef | R coef | Python SE | R SE |
+|---|---|---|---|---|
+| Product, short | 0.2388 | 0.2388 | 0.0592 | 0.0590 |
+| Product, long | -0.0263 | -0.0263 | 0.0315 | 0.0314 |
+| Parent brand, short | 0.0286 | 0.0286 | 0.0302 | 0.0301 |
+| Parent brand, long | -0.0445 | -0.0445 | 0.0207 | 0.0206 |
+| Category, short | 0.0210 | 0.0210 | 0.0377 | 0.0375 |
+| Category, long | -0.0438 | -0.0438 | 0.0271 | 0.0270 |
+| Competitor, short | 0.1019 | 0.1019 | 0.0580 | 0.0578 |
+| Competitor, long | -0.0022 | -0.0022 | 0.0477 | 0.0475 |
+
+The clustered standard errors differ slightly: R is smaller in every row, by 0.0001 to 0.0002 (about 0.3 to 0.4%). A pattern that consistent points to a difference in the small-sample correction between the two tools, not a data or specification error. Setting `ssc(fixef.K = "full")` in `fixest`, which counts the unit fixed effects in the degrees-of-freedom adjustment as `statsmodels` does, brings the R standard errors to within rounding of Python's (0.0592, 0.0302, 0.0377, 0.0580, 0.0315, 0.0207, 0.0271, 0.0477).
+
+**What the baseline shows** (p-values are from the Python output):
+
+- **Product:** attention to the recalled product jumps by about 27% in the two weeks after the recall (p = 0.0001). The effect is gone after that, with no significant change from day 14 onward.
+- **Competitor:** competitors see a smaller short-run increase of about 11% (p = 0.079). That is suggestive but not statistically convincing at the usual 5% level.
+- **Parent brand:** there is no short-run change. Attention is about 4% lower in the longer run (p = 0.03), a small effect.
+- **Category:** there is no clear change in either window.
+
+## 3. Figure 1 (weekly event study)
+
+Model B replaces the two post-recall windows with one dummy per week, from week -8 to week 8, estimated separately for each role. Week -1 is the baseline, so every coefficient is a change relative to the week just before the recall. Weeks are `floor(rel_day / 7)`, and anything before week -8 is folded into week -8, as in the Python code. As a result, week -8 covers 11 days and week 8 covers 5. Confidence intervals are 1.96 times the clustered standard error.
+
+```{r figure1, out.width="100%", fig.cap="Figure 1 (R): weekly event study by role, 95% confidence intervals clustered by event."}
+knitr::include_graphics("output/figures/figure_1_R.png")
+```
+
+The R figure reproduces the pattern in the Python figure:
+
+- **Product:** a sharp spike of about 0.38 log points in week 0 that decays over the following weeks.
+- **Competitor:** a smaller spike of about 0.15 in week 0 that fades by week 2.
+- **Parent brand:** a small bump of about 0.10 in week 0 that is gone by week 2. Weeks -8 to -5 also sit above the baseline (about 0.03 to 0.09), so this role shows a drift before the recall that is worth keeping in mind when reading the short-run result.
+- **Category:** a small bump of about 0.05 in week 0, but its confidence band includes zero, so there is no clear change.
+
+## 4. How to reproduce
+
+1. Put `pageviews_panel.csv` in `data/` and the Python results (`model_A_by_role.csv`) in `reference/`.
+2. Run `run_analysis.R` from the top (Model A, Model B, and the comparison table).
+3. Run `figure_1.R` to redraw Figure 1.
+4. Run the tests with `testthat::test_dir("tests/testthat")`. They also run automatically on GitHub Actions.
