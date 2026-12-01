@@ -13,7 +13,7 @@ jobs:
           use-public-rspm: true
 
       - name: Install packages
-        run: Rscript -e 'install.packages(c("tidyverse", "testthat", "here"))'
+        run: Rscript -e 'install.packages(c("tidyverse", "testthat", "here", "fixest"))'
 
       - name: Run tests
         run: Rscript -e 'testthat::test_dir("tests/testthat", stop_on_failure = TRUE)'
